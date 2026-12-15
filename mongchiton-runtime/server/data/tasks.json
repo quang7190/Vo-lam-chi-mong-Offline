@@ -1142,7 +1142,7 @@
     "publishDes": "{link#scene:0,x:0,y:0,dis:0,npc:1727}Sứ Giả Hoạt Động{/link} này xem ra rất xinh đẹp, nói chuyện với cô ta, xem xem cô ta có thể tặng cái gì đó cho ngươi không.",
     "unEndDes": "{link#scene:0,x:0,y:0,dis:0,npc:1727}Sứ Giả Hoạt Động{/link} nói cho ngươi biết bí mật trui rèn Thần Võ Bảo Khí và đồng ý cho ngươi đổi Chùylam. Mau đến mua 1 Chùylam để trao đổi.",
     "endDes": "Ngươi nhận được 3 Chùy lam {link#scene:0,x:0,y:0,dis:0,npc:1727}Sứ Giả Hoạt Động{/link} tặng, hãy mau đa tạ.",
-    "targetDes": "Búa phải mua ở Cửa Hàng",
+    "targetDes": "Mua chùy tại tiệm {link#scene:20002,x:123,y:54,dis:1,npc:1639}Thạch Ba Đào ở Tương Dương{/link}.",
     "dialogs": [
       {
         "type": 2,
@@ -1249,7 +1249,7 @@
     "publishDes": "Ngươi dễ dàng nhận được ChùyLam của {link#scene:0,x:0,y:0,dis:0,npc:1727}Sứ Giả Hoạt Động{/link}, nhất thời tham lam nên định thăm dò cô ta, xem còn gì không.",
     "unEndDes": "Sứ Giả Hoạt Động đồng ý để ngươi dùng 3 Chùy lục đổi 3 Chùytím quý giá, mau cùng {link#scene:0,x:0,y:0,dis:0,npc:1727}Sứ Giả Hoạt Động{/link} trao đổi.",
     "endDes": "Đã đổi được Chùy tím của {link#scene:0,x:0,y:0,dis:0,npc:1727}Sứ Giả Hoạt Động{/link}, hãy đi mau kẻo ông ta nghĩ lại.",
-    "targetDes": "Búa phải mua ở Cửa Hàng",
+    "targetDes": "Mua chùy tại tiệm {link#scene:20002,x:123,y:54,dis:1,npc:1639}Thạch Ba Đào ở Tương Dương{/link}.",
     "dialogs": [
       {
         "type": 2,
@@ -26855,15 +26855,22 @@
         "name": "Bảo Lam Quán",
         "sceneId": 20013,
         "sceneName": "Chung Nam Sơn 1",
-        "x": 22,
-        "y": 31,
-        "dis": 1
+        "x": 26,
+        "y": 38,
+        "dis": 1,
+        "drop": {
+          "monsters": [
+            1700
+          ],
+          "chance": 1,
+          "source": "local"
+        }
       }
     ],
     "publishDes": "Ngươi đến Tương Dương thăm dò hành tung của Bành Trưởng Lão, gặp được tiểu nhị {link#scene:0,x:0,y:0,dis:0,npc:1090}Giả Ý Bính{/link}, xem có tìm được manh mối gì không.",
-    "unEndDes": "Ngươi muốn tìm hiểu tung tích của Bành Trưởng Lão từ tiểu nhị của nhà trọ ở Tương Dương, nhưng lại bị hắn bắt đi mua 1 {link#scene:20013,x:22,y:31,dis:1,npc:-1}Bảo Lam Quán{/link}, không nên so đo với hắn.",
+    "unEndDes": "Ngươi muốn tìm hiểu tung tích của Bành Trưởng Lão từ tiểu nhị của nhà trọ ở Tương Dương, nhưng lại bị hắn đòi 1 Bảo Lam Quán. Hãy hạ {link#scene:20013,x:26,y:38,dis:1,npc:-1}Thích Khách Giang Hồ ở Chung Nam Sơn 1{/link} để lấy vật phẩm.",
     "endDes": "Ngươi đã giúp {link#scene:0,x:0,y:0,dis:0,npc:1090}Giả Ý Bính{/link} tìm được Bảo Lam Quán, hãy mau đưa cho ông ta, xem ông ta còn điều gì muốn nói không.",
-    "targetDes": "Diệt quái hoặc mua từ người chơi",
+    "targetDes": "Hạ Thích Khách Giang Hồ ở Chung Nam Sơn 1 để lấy Bảo Lam Quán.",
     "dialogs": [
       {
         "type": 2,
@@ -36627,7 +36634,14 @@
         "sceneName": "Cổ Mộ Thất",
         "x": 69,
         "y": 18,
-        "dis": 1
+        "dis": 1,
+        "drop": {
+          "monsters": [
+            1800
+          ],
+          "chance": 1,
+          "source": "local"
+        }
       }
     ],
     "publishDes": "Ngươi tìm thấy Tiểu Long Nữ ở Cổ Mộ, nói rõ mục đích ngươi đến, xem {link#scene:0,x:0,y:0,dis:0,npc:1470}Tiểu Long Nữ{/link} biết Hàn Ngọc Sàng ở đâu không.",

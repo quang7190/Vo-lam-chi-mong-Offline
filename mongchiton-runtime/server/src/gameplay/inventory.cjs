@@ -1,6 +1,7 @@
 // Wire layout follows the original client ItemStore (chunk-LTSCT4IL).
 const MAX_PAGES = 10;
 const originalMall = require('../../../resolved-data/original-mall.json');
+const { questStock } = require('../../data/local-shop-items.json');
 const gear = [
   {id:900101,name:'Kiếm Tân Thủ (local)',position:1,attack:20,icon:3138,buyPrice:1000},
   {id:900102,name:'Áo Tân Thủ (local)',position:3,defence:12,icon:3312,buyPrice:800},
@@ -342,8 +343,18 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
     const type=({'Thuốc':4,'Tạp Hóa':5,'Thợ Rèn':1,'Gấm Vóc':3,'Trang Sức':3,'Luyện Ngựa':6,'Thú Cưỡi':6})[npc.nickname];
     const petIds=new Set([900020,900021,900022,900023,900024,1007,1008,1009,1011,1227,1230,1218,1224,9120]);
     const pub=publisherScene(r.scene);
-    const goods=pub?publisherGoods(r.scene,npc.nickname)
+    let goods=pub?publisherGoods(r.scene,npc.nickname)
       :type===6?defs.filter(d=>petIds.has(d.id)).map(d=>({...d,buyPrice:d.id===900020?100:1000})):defs.filter(d=>!originalIds.has(d.id) && d.buyPrice && (d.shopType || 4)===(type===5?4:type) && (npc.nickname!=='Gấm Vóc'||d.position===3) && (npc.nickname!=='Trang Sức'||d.position===9));
+    // Quest items are sold by their specific NPC in both the publisher and legacy shops.
+    const stock=questStock?.[r.scene]?.[npc.id];
+    if(stock) {
+      const listed=new Map(goods.map(d=>[d.id,d]));
+      for(const [id,buyPrice] of Object.entries(stock)) {
+        const d=defById.get(Number(id));
+        if(d) listed.set(d.id,{...d,buyPrice});
+      }
+      goods=[...listed.values()];
+    }
     if(id===300) {
       send(ws,320,w=>w.i32(npc.id).i32(npc.icon).i32(type)
         .u8(1).i32(1).str('Mua bán vật phẩm').u8(1).u8(0).u8(0).u8(1).u8(0));
@@ -360,9 +371,8 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
     const inv=r.inventory;
     let amount;
     if(id===267) {
-      // Publisher scenes price from the definition's own buyPrice; the legacy type-6 pet shop keeps its
-      // local fixed prices for items that have no buyPrice.
-      const unit=pub?d.buyPrice:(type===6?(d.id===900020?100:1000):d.buyPrice);
+      // Quest stock has a shop-specific price. Existing items keep their catalog or legacy pet-shop price.
+      const unit=stock?.[itemId] ?? (pub?d.buyPrice:(type===6?(d.id===900020?100:1000):d.buyPrice));
       if(!unit) return true;
       amount=unit*count;
       if(r.copper<amount) {notice('Không đủ đồng.');return true;}
