@@ -18,18 +18,14 @@ const ACT = { Upgrade: 1, Weilie: 2 };
 const STATUS = { Fail: 0, OK: 1, Refused: 2 };
 
 function init(r) {
-  // `floor` is the highest Tàng Kinh Các floor cleared. The dungeon (scenes 20231-20240) is not
-  // implemented, so it defaults to cfg.top: the floor requirement is treated as already satisfied
-  // rather than blocking the whole ladder. The admin panel can lower it to re-impose the gate.
-  r.jingjie ||= {
-    level: 0,
-    floor: cfg.top,
-    zhufu: 0,
-    weilie: false,
-    nextActionAt: 0,
-  };
+  r.jingjie ||= { level: 0, floor: 0, zhufu: 0, weilie: false, nextActionAt: 0 };
   const j = r.jingjie;
   j.level = Math.max(0, Math.min(cfg.top, j.level | 0));
+  if (!j.floorTracked) {
+    // Old saves used floor 10 as a bypass. Already learned realms remain unlocked.
+    if (!Number.isInteger(j.floor) || j.floor === cfg.top) j.floor = j.level;
+    j.floorTracked = true;
+  }
   j.floor = Math.max(0, Math.min(cfg.top, j.floor | 0));
   j.zhufu = Math.max(0, j.zhufu | 0);
   j.weilie = !!j.weilie || j.level >= cfg.top;
@@ -81,6 +77,7 @@ module.exports = function createJingjie({
   send,
   save,
   onChange,
+  giveFloorReward,
   random = Math.random,
   now = Date.now,
 }) {
@@ -109,7 +106,7 @@ module.exports = function createJingjie({
     });
   }
 
-  // `open` is always 1. The original gated the ladder on the Tàng Kinh Các dungeon; see the doc.
+  // The panel is open. Individual realms are gated on cleared Tàng Kinh Các floors.
   function state(ws) {
     const j = init(ws.role);
     send(ws, S_STATE, (w) =>
@@ -155,6 +152,20 @@ module.exports = function createJingjie({
     save();
     state(ws);
     onChange(ws);
+  }
+
+  function clearFloor(ws, floor) {
+    const j = init(ws.role);
+    const row = cfg.levels[floor - 1];
+    if (!row || floor > j.floor + 1) return;
+    j.floor = Math.max(j.floor, floor);
+    // Local reward: one attempt at the matching realm per floor cleared, also on repeat runs.
+    const mailed = giveFloorReward(ws, { id: row.itemId, count: row.itemCount }, floor);
+    changed(ws);
+    const destination = mailed ? " đã được gửi qua thư vì túi đồ đầy" : "";
+    send(ws, S_NOTICE, (w) =>
+      w.u8(1).str(`Vượt Tàng Kinh Các tầng ${floor}, nhận ${row.itemCount} Tàng Kinh Bí Quyển${destination}.`),
+    );
   }
 
   function upgrade(ws, j, target) {
@@ -229,6 +240,7 @@ module.exports = function createJingjie({
     tiers,
     special,
     handle,
+    clearFloor,
     state,
     config,
     login: (ws) => state(ws),

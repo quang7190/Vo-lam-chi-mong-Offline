@@ -242,7 +242,17 @@ module.exports = function gameplay({ send, clients, save, world, collision, role
   const gl18 = require("./gl18.cjs")({send,save,onChange:refreshAll,onSkills:ws=>state(ws)});
   const dantian = require("./dantian.cjs")({send,save,onChange:refreshAll,
     learnSkill:(ws,id)=>{const r=ws.role;r.known[id] ||= {level:1,slot:0};state(ws);}});
-  const jingjie = require("./jingjie.cjs")({send,save,onChange:refreshAll});
+  const jingjie = require("./jingjie.cjs")({send,save,onChange:refreshAll,
+    giveFloorReward(ws, item, floor) {
+      if (inventory.grant(ws.role, item.id, item.count)) return false;
+      economy.mail.deliver(ws.role, {
+        title: `Thưởng Tàng Kinh Các tầng ${floor}`,
+        body: "Túi đồ đã đầy. Hãy nhận Tàng Kinh Bí Quyển đính kèm sau khi dọn túi.",
+        items: [item],
+      });
+      return true;
+    },
+  });
   const tuteng = require("./tuteng.cjs")({send,save,inventory});
   const prestige = require("./prestige.cjs")({send,save,inventory,onChange:ws=>sheet(ws),
     arenaPool:{get:r=>arena.state(r).prestige,set:(r,v)=>{arena.state(r).prestige=v;}}});
@@ -277,6 +287,7 @@ module.exports = function gameplay({ send, clients, save, world, collision, role
     team:ws=>social.team(ws),actors:key=>dummies.get(key),alive:ws=>currentHp(ws.role)>0,
     stop:ws=>{meditation.stop(ws);auto.stop(ws);jump.stop(ws);},
     reward:(r,exp,copper)=>reward(r,exp,copper),
+    onFloorClear:(ws,def,floor)=>{if(def.realmProgress)jingjie.clearFloor(ws,floor);},
     drop:key=>{for(const d of dummies.get(key)?.values()||[]){effects.clear(d.entity);world.remove(d.entity);}dummies.delete(key);monsterAI.forget(key);}});
   const activity = require("./activity.cjs")({send,clients,collision,actors:key=>dummies.get(key)});
   // Hiệu ứng bay (newer build 29ee050459b0, fresh pair C 0xc9e / S 0xc9f). Dormant for the mirrored

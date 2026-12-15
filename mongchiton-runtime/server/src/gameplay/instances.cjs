@@ -24,7 +24,7 @@ const MODE_LENH = 3, GUARDS = new Set([2456, 2457]);
 
 module.exports = function instances({ send, clients, save, world, scenes, collision, team = () => null,
   actors = () => null, drop = () => {}, reward = () => 0, stop = () => {}, alive = () => true,
-  data = catalog, now = () => Date.now() }) {
+  onFloorClear = () => {}, data = catalog, now = () => Date.now() }) {
   // Only offer dungeons whose every floor scene is actually loaded, so a chain that lives in an
   // optional scene layer (e.g. Tàng Kinh Các, build 29ee050459b0) is dropped cleanly when absent.
   const npc = data.npc, defs = data.dungeons.filter(d => d.floors.every(f => scenes.has(f)));
@@ -281,7 +281,10 @@ module.exports = function instances({ send, clients, save, world, scenes, collis
     if (running) {
       const issue = problem(ws, def);
       if (issue) return fail(ws, `${r.name} ${issue}`);
-      return join(running, ws, Math.max(...inside(running).map(p => p.place.floor), 0));
+      const index = Math.max(...inside(running).map(p => p.place.floor), 0);
+      if (def.realmProgress && (r.jingjie?.floor ?? 0) < index)
+        return fail(ws, `Cần vượt Tàng Kinh Các tầng ${index} trước khi vào cùng đội.`);
+      return join(running, ws, index);
     }
     const party = t ? t.members.map(online).filter(p => p?.ready && p.role.scene === r.scene) : [ws];
     if (t && t.leader !== r.id && party.length > 1) return fail(ws, 'Ngươi không phải đội trưởng, không thể truyền tống phó bản');
@@ -345,6 +348,11 @@ module.exports = function instances({ send, clients, save, world, scenes, collis
   }
   function clear(run, f) {
     f.cleared = true;
+    if (f.total > 0) {
+      for (const ws of onFloor(run, f.index)) {
+        if (ws.role.scene === f.scene) onFloorClear(ws, run.def, f.index + 1);
+      }
+    }
     if (f.index === run.def.floors.length - 1) complete(run);
     for (const ws of run.done ? inside(run) : onFloor(run, f.index)) { state(ws); ports(ws); }
   }
