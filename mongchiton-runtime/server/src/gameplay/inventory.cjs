@@ -1,7 +1,7 @@
 // Wire layout follows the original client ItemStore (chunk-LTSCT4IL).
 const MAX_PAGES = 10;
 const originalMall = require('../../../resolved-data/original-mall.json');
-const { hasGearLook } = require('./appearance.cjs');
+const { hasGearLook, selectedGearWeapon, isWeaponLookSlot } = require('./appearance.cjs');
 const { questStock } = require('../../data/local-shop-items.json');
 const gear = [
   {id:900101,name:'Kiếm Tân Thủ (local)',position:1,attack:20,icon:3138,buyPrice:1000},
@@ -100,8 +100,17 @@ function layerCatalog(core,{publisherCatalog=new Map(),capturedCatalog=new Map()
   }
   return [...byId.values()];
 }
-const defs=!publisher.present&&!captured.present?coreDefs:layerCatalog(coreDefs,{
+const catalogDefs=!publisher.present&&!captured.present?coreDefs:layerCatalog(coreDefs,{
   publisherCatalog:publisher.present?publisher.catalog:new Map(),capturedCatalog:captured.catalog,localIds,asset:id=>itemAssets.asset(id)});
+// These captured positions belong to newer item families. Use the equivalent equipment
+// slots in the mirrored client. The V674 sword's raw attack and HP overflow S113/S380;
+// the local version uses the base Hiên Viên Địa Kiếm stats documented in its item description.
+const specialGear = new Map([
+  [119101, { position: 14 }],
+  [119102, { position: 14 }],
+  [309691, { position: 18, attack: 6000, defence: 6000, crit: 288, dodge: 288, hp: 0 }],
+]);
+const defs = catalogDefs.map(d => specialGear.has(d.id) ? { ...d, ...specialGear.get(d.id) } : d);
 const defById=new Map(defs.map(d=>[d.id,d]));
 // The wire frame length is u16-capped (app.cjs send), so the full 4000+ catalog cannot ride one S240.
 // The client merges defs by id (chunk-LTSCT4IL) and lazily asks for the rest with C1663 (DefAsk),
@@ -130,7 +139,10 @@ function fits(d,role){
 }
 // Character body positions (client et[]: 1-12 base gear, 13 特殊, 14 神器, 15/16 玉佩, 17 游龙之刃,
 // 18 轩辕剑, 19 弓). 0 is "not equipment" and 20 has no slot; 21-24 are mount gear (mountGear()).
-const bodyPosition=p=>Number.isInteger(p)&&p>=1&&p<=19;
+// The local client adds a removable costume slot for the two bundled men's outfits.
+const costumeIds = new Set([7500001, 7500003]);
+const bodyPosition = (p, id) => (Number.isInteger(p) && p >= 1 && p <= 19) ||
+  (p === 64 && costumeIds.has(id));
 // Variable-length instance tail (chunk-LTSCT4IL `I`): dur, innate, stars[], opts[], durMax, gems[],
 // cvFlags, cvVal, ascend. Byte-identical to the previous fixed tail for an item with no upgrades, and
 // the one place stars/opts/gems/innate/ascend reach the wire so the equip-upgrade systems show up
@@ -243,14 +255,21 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
       for(const it of worn) { w.i16(it.slot).i32(it.id).i32(1).u8(qualityOf(it)).u8(1); writeInstanceTail(w,it); }
     });
   }
+  function sendWeaponLook(ws) {
+    send(ws, 254, w => w.i32(selectedGearWeapon(ws.role)?.id || 0));
+  }
   function wornChanged(ws, previous, current) {
+    const weaponChanged = isWeaponLookSlot(previous?.position) || isWeaponLookSlot(current?.position);
+    if (isWeaponLookSlot(current?.position)) ws.role.weaponLookId = current.id;
+    else if (previous && ws.role.weaponLookId === previous.id) delete ws.role.weaponLookId;
     save();
     snapshot(ws);
     body(ws);
     self(ws);
     sheet(ws);
     if ((previous?.moveSpeed || 0) !== (current?.moveSpeed || 0)) moveSpeedChanged?.(ws);
-    if (look && (hasGearLook(previous) || hasGearLook(current))) look(ws);
+    if (weaponChanged) sendWeaponLook(ws);
+    if (weaponChanged || hasGearLook(previous) || hasGearLook(current)) look?.(ws);
   }
   function add(r,d,count) {
     const inv=r.inventory,limit=d.stack||99,bag=inv.slots.filter(it=>it.slot>=100);
@@ -312,6 +331,7 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
       for (let page = 2; page <= MAX_PAGES; page++) w.u8(page).i32(900013).i32(0);
     });
     snapshot(ws);body(ws);wallet(ws);
+    if (selectedGearWeapon(ws.role)) sendWeaponLook(ws);
   }
   const scenes = new Map();
   function merchant(r, id) {
@@ -414,7 +434,7 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
     return true;
   }
   function handle(ws,id,b) {
-    if (![260,261,262,263,264,265,266,267,268,269,300,840,841,842,843,844,1663].includes(id)) return false;
+    if (![260,261,262,263,264,265,266,267,268,269,271,300,840,841,842,843,844,1663].includes(id)) return false;
     const r=ws.role; init(r);
     if([840,841,842,843,844].includes(id)) return mall(ws,id,b);
     if([266,267,268,300].includes(id)) return shop(ws,id,b);
@@ -428,6 +448,17 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
       definitions(ws,asked);menus(ws);qualities(ws,asked);
       const sent=ws.defsSent||(ws.defsSent=new Set(loginDefs.map(d=>d.id)));for(const d of asked)sent.add(d.id); return true; }
     if(id===269) { if(b.length!==4) throw Error('item desc length'); const itemId=b.readInt32BE();send(ws,249,w=>w.i32(itemId).str(description(itemId))); return true; }
+    if (id === 271) {
+      if (b.length !== 4) throw Error('weapon look packet length');
+      const itemId = b.readInt32BE();
+      if (!slots.some(it => it.id === itemId && isWeaponLookSlot(it.slot) &&
+          defById.get(it.id)?.position === it.slot)) return true;
+      r.weaponLookId = itemId;
+      save();
+      sendWeaponLook(ws);
+      look?.(ws);
+      return true;
+    }
     const sizes={260:10,261:5,262:2,263:6,264:0,265:0};
     if(b.length!==sizes[id]) throw Error('inventory packet length');
     if(id===265) {
@@ -450,7 +481,11 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
       if(b[2]===1 && valid(r,slot) && useWeapon?.(ws,item)) {
         inv.slots=inv.slots.filter(it=>it.count>0);save();snapshot(ws);return true;
       }
-      if(b[2]===1 && valid(r,slot) && d?.kind===2 && bodyPosition(d.position)) {
+      if(b[2]===1 && valid(r,slot) && d?.kind===2 && bodyPosition(d.position,d.id)) {
+        if (d.position === 64 && process.env.CLIENT_PATCHES === '0') {
+          notice('Cần bật bản vá client để dùng ô Thời trang.');
+          return true;
+        }
         // Level: notice-table 508 (volamcm-licensed, the closest original source; the Mộng Chí Tôn
         // client defines no refusal text, it only greys the piece out). Sect/gender: refused silently,
         // because no original text exists for it.

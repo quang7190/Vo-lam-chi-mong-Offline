@@ -101,6 +101,13 @@ Weapon appearance switching ("Đổi ngoại hình vũ khí", chunk-YONW573M `SE
 positions 14, 17, 18 and 52 when more than one of them is worn. The client sends C271 with the
 chosen item id and expects S254 back. It then shows that slot as the selected one.
 
+For local compatibility, Long Ngâm uses slot 14 and Hiên Viên Địa Kiếm (Thần Khí) uses slot 18.
+C271 saves the selected worn weapon and S116 broadcasts its model. The V674 sword uses the earlier
+Hiên Viên Địa Kiếm's documented base bonuses (6000 attack, 6000 defence, 288 crit and 288 dodge)
+because its captured attack and HP exceed the mirrored client's signed 32-bit fields.
+The two supported men's outfits use slot 64 with the serve-time client patches enabled.
+Their models override the body layer while leaving the armor in slot 3 equipped.
+
 Titles over the head are art, not avatars: `ui.paihang.ph<id>` in `program526/skin/sceneRes.tse`, or
 `img/brand/dh-<name>.webp` for ids 6, 37, 38 and 990702 (chunk-P3CRZCGB `f`).
 
