@@ -31,6 +31,13 @@ return look}
 // hand-weapon layer (kind 1).
 const POSITION_LOOK_KIND = { 1: 1, 2: 9, 3: 8 };
 const SPECIAL_WEAPON_POS = new Set([14, 17, 18]);
+function gearModelKind(def) {
+  if (!(def?.model > 0)) return 0;
+  return SPECIAL_WEAPON_POS.has(def.position) ? 11 : POSITION_LOOK_KIND[def.position] || 0;
+}
+function hasGearLook(def) {
+  return (def?.look?.kind > 0 && def.look.avatar > 0) || gearModelKind(def) > 0;
+}
 function gearLooks(role){
   const defs=gearDefs();
   const worn=(role.inventory?.slots||[]).filter(it=>it.slot<100).map(it=>defs.get(it.id)).filter(Boolean);
@@ -39,10 +46,10 @@ function gearLooks(role){
   // Items the client tables give an explicit look (cung/ống tiêu kind-5) keep that look.
   for(const d of worn)if(d.look?.kind>0&&d.look.avatar>0)push(d.look.kind,d.look.avatar);
   // A special weapon (神器/游龙之刃/轩辕剑) first: it owns kind 11 and overrides the hand-weapon kind 1.
-  const art=worn.find(d=>SPECIAL_WEAPON_POS.has(d.position)&&d.model>0);
+  const art=worn.find(d=>gearModelKind(d)===11);
   if(art){push(11,art.model);push(1,art.model)}
   // Position-driven gear looks drawn from the item's model.
-  for(const d of worn){const k=POSITION_LOOK_KIND[d.position];if(k&&d.model>0)push(k,d.model)}
+  for(const d of worn){const k=gearModelKind(d);if(k!==11)push(k,d.model)}
   return out}
 // A cung (bow) or ống tiêu (flute) lives in role.weapon (gameplay/weapon.cjs), not an equip slot.
 // When the player has one active and set visible, the client should wear its avatar: the bow/flute
@@ -60,4 +67,4 @@ let defsById=null;const gearDefs=()=>defsById??=new Map(require('./inventory.cjs
 let weaponLookCache=null;
 function weaponLookMaps(){return weaponLookCache??=(()=>{const defs=gearDefs(),t=require('../../../resolved-data/client-data/weapon.json');const build=rows=>new Map(rows.map(r=>[r.id,defs.get(r.itemId)?.look]).filter(([,l])=>l?.kind>0&&l.avatar>0));return {bow:build(t.bow),xiao:build(t.dongxiao)}})()}
 function write(w,role){const look=entries(role);w.u8(look.length);for(const e of look)w.u8(e.kind).i32(e.avatar);return w}
-module.exports={realm,entries,write,gearLooks,weaponLooks};
+module.exports={realm,entries,write,gearLooks,weaponLooks,hasGearLook};

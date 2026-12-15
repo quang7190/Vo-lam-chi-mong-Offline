@@ -66,7 +66,12 @@ module.exports = function gameplay({ send, clients, save, world, collision, role
   const jump = new (require("../movement/jump.cjs").Jump)({send,world,collision,stats,effects,save,speed:movementSpeed});
   const status = (r,id) => (r.combat?.effects?.[id]?.until||0)>Date.now();
   // 53021 and the ám khí status 5001 "Ám Khí Trì" (its 0.7 is a LOCAL value, weapon.cjs) slow walking.
-  function movementSpeed(ws) {const api=require('./mounts.cjs');return Math.floor((150+api.bonuses(ws.role)[8])*(status(ws.role,53021)||status(ws.role,5001)?.7:1));}
+  function movementSpeed(ws) {
+    const r = ws.role;
+    const speed = 150 + require('./mounts.cjs').bonuses(r)[8] + inventory.bonuses(r).moveSpeed;
+    const slowed = status(r, 53021) || status(r, 5001);
+    return Math.max(1, Math.min(65535, Math.floor(speed * (slowed ? 0.7 : 1))));
+  }
   const online = id => id ? [...clients].find(p => p.ready && p.role?.id === id) : undefined;
   const monsterAI=require('./monster-ai.cjs')({world,collision,effects,send,
     alive:ws=>currentHp(ws.role)>0,
@@ -166,6 +171,7 @@ module.exports = function gameplay({ send, clients, save, world, collision, role
     useBuff: (ws,item,def,desc,count,notice) => require('../movement/jump-appearance.cjs').use(ws,item,count,{notify:notice,save,changed:syncJumpAppearance}) || itemBuffs.use(ws,item,def,desc,count,notice),
     transfer,
     resources,
+    moveSpeedChanged: ws => send(ws, 614, w => w.u16(movementSpeed(ws))),
     // Gear with a known model changes the S116 look (appearance.cjs gearLooks).
     look: ws => { const look = w => { w.u32(ws.role.id); require('./appearance.cjs').write(w, ws.role); }; if (ws.entity) for (const peer of world.observers(ws.entity)) send(peer, 116, look); else send(ws, 116, look); },
     // Publisher-authoritative per-scene shop lists when the optional layer is present, plus the LOCAL

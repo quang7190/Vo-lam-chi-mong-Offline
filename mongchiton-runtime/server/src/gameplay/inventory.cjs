@@ -1,6 +1,7 @@
 // Wire layout follows the original client ItemStore (chunk-LTSCT4IL).
 const MAX_PAGES = 10;
 const originalMall = require('../../../resolved-data/original-mall.json');
+const { hasGearLook } = require('./appearance.cjs');
 const { questStock } = require('../../data/local-shop-items.json');
 const gear = [
   {id:900101,name:'Kiếm Tân Thủ (local)',position:1,attack:20,icon:3138,buyPrice:1000},
@@ -142,7 +143,30 @@ function writeInstanceTail(w,it){
   const gems=Array.isArray(it.gems)?it.gems:[];w.u8(gems.length);for(const g of gems)w.i32(g.id||0).u8((g.type||0)&0xff).i32(g.val||0);
   w.u8((it.cvType||0)&0x3f).u8(it.cvVal||0).u8(it.ascend||0);
 }
-module.exports = function inventory({ send, save, stats, mana, self, sheet, useBuff, useMount, useWeapon, transfer, resources, look, publisherShops }) {
+// Derive bonuses from the current equipment so swaps and restored saves need no cached totals.
+function bonuses(role) {
+  const result = { atk: 0, def: 0, hp: 0, crit: 0, dodge: 0, mp: 0, sp: 0,
+    weaponAtk: 0, armorDef: 0, attackSpeed: 0, moveSpeed: 0 };
+  for (const item of role.inventory?.slots || []) {
+    if (!(item.slot < 100)) continue;
+    const def = defById.get(item.id);
+    if (!def || def.position !== item.slot) continue;
+    result.atk += def.attack || 0;
+    result.def += def.defence || 0;
+    result.hp += def.hp || 0;
+    result.crit += def.crit || 0;
+    result.dodge += def.dodge || 0;
+    result.mp += def.mp || 0;
+    result.sp += def.sp || 0;
+    result.attackSpeed += def.attackSpeed || 0;
+    result.moveSpeed += def.moveSpeed || 0;
+    if (def.position === 1) result.weaponAtk += def.attack || 0;
+    else result.armorDef += def.defence || 0;
+  }
+  return result;
+}
+
+module.exports = function inventory({ send, save, stats, mana, self, sheet, useBuff, useMount, useWeapon, transfer, resources, look, moveSpeedChanged, publisherShops }) {
   const valid = (r, slot) => Number.isInteger(slot) && slot >= 100 && slot < 100 + r.inventory.pages * 30;
   // Ids the local catalog once used and later had to give back to the originals. Each bump remaps
   // what a saved character is carrying, or the item silently becomes whatever now owns that id.
@@ -219,15 +243,14 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
       for(const it of worn) { w.i16(it.slot).i32(it.id).i32(1).u8(qualityOf(it)).u8(1); writeInstanceTail(w,it); }
     });
   }
-  function bonuses(r) {
-    // Base stats of the worn pieces. crit/dodge/mp/sp were always on the definition (S240) but only
-    // matter now that real base stats reach the catalog (captured layer, docs/ITEM-STATS-CAPTURE.md).
-    const result={atk:0,def:0,hp:0,crit:0,dodge:0,mp:0,sp:0,weaponAtk:0,armorDef:0};
-    for(const it of r.inventory.slots.filter(it=>it.slot<100)) {
-      const d=defById.get(it.id);
-      if(d?.position===it.slot) {result.atk+=d.attack||0;result.def+=d.defence||0;result.hp+=d.hp||0;result.crit+=d.crit||0;result.dodge+=d.dodge||0;result.mp+=d.mp||0;result.sp+=d.sp||0;if(d.position===1)result.weaponAtk+=d.attack||0;else result.armorDef+=d.defence||0;}
-    }
-    return result;
+  function wornChanged(ws, previous, current) {
+    save();
+    snapshot(ws);
+    body(ws);
+    self(ws);
+    sheet(ws);
+    if ((previous?.moveSpeed || 0) !== (current?.moveSpeed || 0)) moveSpeedChanged?.(ws);
+    if (look && (hasGearLook(previous) || hasGearLook(current))) look(ws);
   }
   function add(r,d,count) {
     const inv=r.inventory,limit=d.stack||99,bag=inv.slots.filter(it=>it.slot>=100);
@@ -435,12 +458,12 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
         if(!fits(d,r)) return true;
         const old=slots.find(it=>it.slot===d.position);
         if(old)old.slot=slot;item.slot=d.position;
-        save();snapshot(ws);body(ws);self(ws);sheet(ws);if(d.look||defById.get(old?.id)?.look)look?.(ws);return true;
+        wornChanged(ws, defById.get(old?.id), d);return true;
       }
       if(slot<100 && b[2]===2) {
         let target=b.readInt16BE(3);if(target===0)target=empty();
         if(valid(r,target)&&!slots.some(it=>it.slot===target)){
-          item.slot=target;save();snapshot(ws);body(ws);self(ws);sheet(ws);if(d?.look)look?.(ws);
+          item.slot=target;wornChanged(ws, d, null);
         }
         return true;
       }
@@ -533,6 +556,7 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
 };
 
 module.exports.itemDefinitions=defs;
+module.exports.bonuses=bonuses;
 // The project's own catalog BEFORE the publisher layer (task-items/goods) is applied. The publisher
 // layer overrides captured/original defs, so tests that guard the project's own capture pipeline read
 // this instead of itemDefinitions, and it equals itemDefinitions when the layer is absent.
