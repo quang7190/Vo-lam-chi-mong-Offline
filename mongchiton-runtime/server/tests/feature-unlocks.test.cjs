@@ -82,13 +82,14 @@ const READABLE_SITES = [
 const readable = (file) => fsSync.readFileSync(path.join(__dirname, '../../client-readable', file), 'utf8');
 
 test('the quest-gate sites are served as mirrored; only the full kungfu names are patched', () => {
-  assert.deepEqual(PATCHES.map(p => p.id), ['kf-tab-dugu', 'kf-tab-gl18', 'gl18-title', 'power-gl18', 'power-dugu', 'kf-tab-wrap']);
+  const kungfu = PATCHES.filter(p => /^(kf-|gl18-title|power-)/.test(p.id));
+  assert.deepEqual(kungfu.map(p => p.id), ['kf-tab-dugu', 'kf-tab-gl18', 'gl18-title', 'power-gl18', 'power-dugu', 'kf-tab-wrap']);
   const patcher = createPatcher({ enabled: true, warn: (m) => assert.fail('no warning expected: ' + m) });
   // The quest-gate call sites survive the patching untouched.
   for (const [file, site] of READABLE_SITES) assert.equal(count(patcher.apply(file, readable(file), 'readable').text, site), 1, site);
   for (const [file, site] of ORIGINAL_SITES) assert.equal(count(patcher.apply(file, mirror(file), 'original').text, site), 1, site);
   // Every kungfu-name patch matches exactly once in the form it targets, and the full names are served.
-  for (const file of patcher.files) {
+  for (const file of new Set(kungfu.map(p => p.file))) {
     const css = file.endsWith('.css'), text = css ? mirror(file) : readable(file);
     const out = patcher.apply(file, text, css ? undefined : 'readable');
     assert.equal(out.applied.length, PATCHES.filter(p => p.file === file).length, file);

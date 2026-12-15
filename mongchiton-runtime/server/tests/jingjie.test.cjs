@@ -112,7 +112,7 @@ function harness(opts = {}) {
     name: "Dương Quá",
     level: charLevel,
     inventory: { pages: 1, slots: slots.map((s) => ({ ...s })) },
-    jingjie: { level, floor: floor === undefined ? cfg.top : floor, zhufu, weilie, nextActionAt: 0 },
+    jingjie: { level, floor: floor === undefined ? cfg.top : floor, floorTracked: true, zhufu, weilie, nextActionAt: 0 },
   };
   const ws = { ready: true, role };
   let i = 0;
@@ -177,15 +177,26 @@ test("the Vị Liệt Tiên Ban bonus is the captured one, to the number", () =>
   assert.equal(cfg.weilie.special.hpPercent, 50);
 });
 
-test("no dungeon gate: floor defaults to the top so every realm is reachable", () => {
+test("new characters start at floor zero and the client sees the floor gate", () => {
   const r = {};
   const j = create.init(r);
-  assert.equal(j.floor, cfg.top);
+  assert.equal(j.floor, 0);
   assert.equal(j.level, 0);
   assert.equal(j.weilie, false);
-  const h = harness();
+  const h = harness({ floor: 0 });
   h.m.handle(h.ws, C_OPEN, open(SYSTEM));
-  assert.deepEqual(h.state(), { open: true, level: 0, floor: cfg.top, zhufu: 0, weilie: false });
+  assert.deepEqual(h.state(), { open: true, level: 0, floor: 0, zhufu: 0, weilie: false });
+});
+
+test("legacy floor bypass is migrated once while learned realms and blessing are preserved", () => {
+  const r = { jingjie: { level: 3, floor: cfg.top, zhufu: 90 } };
+  assert.equal(create.init(r).floor, 3);
+  assert.equal(r.jingjie.level, 3);
+  assert.equal(r.jingjie.zhufu, 90);
+  r.jingjie.floor = cfg.top;
+  const reloaded = JSON.parse(JSON.stringify(r));
+  assert.equal(create.init(reloaded).floor, cfg.top, "the genuinely earned tenth floor survives reload");
+  assert.equal(create.init({ jingjie: { level: 1, floor: 2 } }).floor, 2);
 });
 
 test("C 740 for another system is not consumed, C 743 with a bad length throws", () => {
@@ -293,7 +304,7 @@ test("upgrade is refused without materials, past the top, below the level gate a
   assert.match(young.text(), new RegExp("cấp " + cfg.minLevel));
   assert.equal(young.count(MAT), 9999);
 
-  // An admin can still lower `floor` to re-impose the original Tàng Kinh Các requirement.
+  // The next realm stays locked until the matching Tàng Kinh Các floor is cleared.
   const gated = harness({ floor: 0, slots: [{ slot: 100, id: MAT, count: 9999 }] });
   gated.m.handle(gated.ws, C_ACT, act(ACT.Upgrade, 1));
   assert.match(gated.text(), /Thông qua Tàng Kinh Các thứ 1/);

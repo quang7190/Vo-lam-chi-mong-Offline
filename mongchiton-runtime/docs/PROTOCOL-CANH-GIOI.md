@@ -104,11 +104,11 @@ These are the only Cảnh giới numbers in the client; everything else arrives 
   +288 bạo kích, +588 né tránh**, plus the special "10% chance to trigger 3 s of invincibility;
   defence +20%, hp +50%".
 
-- Entry requirement, recorded but **deliberately not enforced on this server**: clearing Tàng Kinh
-  Các floor N before lĩnh ngộ realm N ("Thông qua Tàng Kinh Các thứ N"), and the dungeon's own
-  level-60 daily unlock. The dungeon is quest/daily content that does not exist here, so gating on
-  it would make all ten realms permanently unreachable. `floor` defaults to `top`, i.e. the
-  requirement is treated as already met; the **character-level** requirement 60 is kept.
+- In the runtime, realm N requires character level 60 and a clear of Tàng Kinh Các floor N.
+  The local dungeon in `server/data/instances.json` is available from level 50. Each time a floor
+  is cleared, players on that floor receive enough Tàng Kinh Bí Quyển for one attempt at the
+  matching realm. A full bag sends the books to Phi Cáp Truyền Thư. A teammate joining a run in
+  progress must already have cleared the preceding floors.
 
 ## What was implemented, and with which numbers
 
@@ -176,15 +176,15 @@ Notes on the samples, all restated in `jingjie.json`'s `"source"` / `"_sampled"`
 **Factory** — `require("./jingjie.cjs")({ send, save, onChange, random?, now? })`:
 
 - `send`, `save` as everywhere else; `onChange(ws)` should do what `meridian.cjs`'s does
-  (`sheet`, `self`, `inventory.snapshot`, and the 116 appearance rebroadcast).
+  (`sheet`, `self` and `inventory.snapshot`). The dungeon calls `clearFloor` once per floor clear,
+  using `giveFloorReward` to deliver books to the bag or by mail.
 - Register in `gameplay.cjs`: `jingjie.init(r)` inside `init`, `jingjie.handle(ws, id, b)` in the
   handler chain (it returns `false` for any `system` other than 3, so its position relative to
   `meridian.handle` and `dantian.handle` does not matter), `jingjie.login(ws)` on login, and
   `jingjie.add(r)` folded into `stats()` next to `meridianAdd`. `jingjie.tiers(r)` belongs to the
   skill runtime, `jingjie.special(r)` to combat; neither belongs in `stats()`.
 - `server/src/gameplay/inventory.cjs` already splices `meridian.json`'s `items` into its item
-  definitions; `jingjie.json`'s `items` (1318 Tàng Kinh Bí Quyển) needs the same treatment or the
-  material will not exist in the local catalog at all.
+  definitions, including `jingjie.json`'s item 1318 (Tàng Kinh Bí Quyển).
 
 **Packet ids and body sizes for `validate()`** — `module.exports.packets.sizes`:
 
@@ -196,12 +196,13 @@ Notes on the samples, all restated in `jingjie.json`'s `"source"` / `"_sampled"`
 | 755 | S | 8 | state |
 | 758 | S | 11 | result, `system = 3` |
 
-**Role fields the admin panel edits** (all under `role.jingjie`):
+**Role fields** (all under `role.jingjie`):
 
 | field | range | meaning |
 |---|---|---|
 | `level` | 0..10 | realms lĩnh ngộ |
-| `floor` | 0..10 | highest Tàng Kinh Các floor cleared — **a plain role field, there is no dungeon.** It defaults to 10 so the ladder is reachable; set it lower to re-impose the original floor-by-floor gate, or to drive the per-realm button art. |
+| `floor` | 0..10 | Highest cleared Tàng Kinh Các floor. New characters start at 0. |
+| `floorTracked` | boolean | Marks the save migration. A legacy floor-10 bypass is reduced to the highest realm already learned on the first load. |
 | `zhufu` | 0..`levels[level].zhufuMax` | banked chúc phúc |
 | `weilie` | boolean | Vị Liệt Tiên Ban banner and bonus. Set automatically on reaching realm 10; `init()` also forces it on when `level >= top`, so it cannot be cleared out from under a maxed character. |
 

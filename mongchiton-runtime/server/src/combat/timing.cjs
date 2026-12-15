@@ -7,6 +7,7 @@ function attackSpeed(r) {
       0,
       Number.isSafeInteger(r.attackSpeedBonus) ? r.attackSpeedBonus : 0,
     );
+  speed += require("../gameplay/inventory.cjs").bonuses(r).attackSpeed;
   if(r.mounts)speed+=require("../gameplay/mounts.cjs").bonuses(r)[7];
   // 53019 and the ám khí status 5002 "Ám Khí Ma Mộc" (its 1.3 is a LOCAL value, weapon.cjs).
   const slowed = (id) => (r.combat?.effects?.[id]?.until || 0) > Date.now();

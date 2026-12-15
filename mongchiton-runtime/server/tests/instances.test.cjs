@@ -12,6 +12,9 @@ const mapLayer=path.join(ROOT,'resolved-data/map-29ee050459b0');
 const {scenes}=loadScenes(path.join(ROOT,'resolved-data/scene'),fs.existsSync(sceneLayer)?[sceneLayer]:[]);
 const collision=new CollisionMaps(scenes,path.join(ROOT,'resolved-data/map'),fs.existsSync(mapLayer)?[mapLayer]:[]);
 const catalog=require('../data/instances.json');
+const jingjie = require('../data/jingjie.json');
+const books = role => role.inventory.slots.filter(item => item.id === jingjie.itemStone)
+  .reduce((sum, item) => sum + item.count, 0);
 const body=fn=>{const w=new Writer();fn?.(w);return w.bytes();};
 
 // In-process server: real gameplay, world, scenes and terrain; the socket side of app.cjs is simulated.
@@ -338,6 +341,10 @@ test('Tàng Kinh Các: every floor borrows verified Chiến Trường monsters, 
   const source=new Set(spawnsOf(20010).map(r=>r.cfgId));
   for(const d of spawns){assert.ok(source.has(d.cfgId),'Chiến Trường monster '+d.cfgId);assert.equal(d.placement,'local-borrowed');}
   const run=h.game.instances.runs.get(a.place.run);assert.equal(run.done,true,'clearing floor 10 completes the run');
+  assert.equal(a.role.jingjie.floor, 10);
+  assert.equal(books(a.role), jingjie.levels.reduce((sum, level) => sum + level.itemCount, 0));
+  assert.equal(b.role.jingjie.floor, 0, 'another copy does not share progress');
+  assert.equal(books(b.role), 0);
   const key=a.place.key;
   t.mock.timers.tick(catalog.closeAfterClearSecs*1000);h.game.instances.sweep();h.settle();
   assert.equal(a.role.scene,20002);assert.equal(a.place,null);assert.equal(h.world.instances.has(key),false);
@@ -348,6 +355,94 @@ test('Tàng Kinh Các: every floor borrows verified Chiến Trường monsters, 
   h.game.handle(b,654,body(w=>w.i16(exit.x).i16(exit.y)));h.game.instances.sweep();h.settle();
   assert.equal(b.role.scene,20002);assert.equal(b.place,null);
  }finally{h.close();}
+});
+
+test('Tàng Kinh Các: last kill unlocks and pays each realm, including the full-bag mail path', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 11, 4, 10, 0, 0) });
+  t.mock.method(Math, 'random', () => 0.5);
+  const h = harness();
+  try {
+    const player = h.player('Realm', { level: jingjie.minLevel });
+    const { role } = player;
+    const upgrade = level => h.game.handle(player, 743, body(w => w.u8(1).i32(level)));
+    const result = () => h.last(player, 758).b[2];
+
+    h.game.handle(player, 420, body());
+    h.enter(player, cangjing);
+    upgrade(1);
+    assert.equal(result(), 2);
+    assert.equal(role.jingjie.floor, 0);
+    const monsters = h.actors(player);
+    for (const monster of monsters.slice(0, -1)) h.kill(player, monster);
+    assert.equal(role.jingjie.floor, 0);
+    assert.equal(books(role), 0);
+    h.kill(player, monsters.at(-1));
+    assert.equal(role.jingjie.floor, 1);
+    assert.equal(h.last(player, 755).b[2], 1);
+    assert.equal(books(role), 10);
+
+    h.kill(player, monsters.at(-1));
+    assert.equal(books(role), 10, 'a repeated attack does not pay a second reward');
+    upgrade(1);
+    assert.equal(result(), 1);
+    assert.equal(role.jingjie.level, 1);
+    assert.equal(books(role), 0);
+
+    t.mock.timers.tick(500);
+    upgrade(2);
+    assert.equal(result(), 2);
+    assert.match(h.last(player, 112).b.toString(), /Thông qua Tàng Kinh Các thứ 2/);
+    stepFloor(h, player, cangjing);
+    assert.equal(player.place.floor, 1);
+
+    const late = h.player('Late');
+    h.teamUp(player, late);
+    h.enter(late, cangjing);
+    assert.match(h.last(late, 674).b.toString(), /vượt Tàng Kinh Các tầng 1/);
+    assert.equal(late.role.instanceDaily.counts[cangjing.id], undefined);
+    h.game.handle(late, 424, body());
+
+    const slots = role.inventory.pages * 30;
+    role.inventory.slots = Array.from({ length: slots }, (_, i) => ({
+      slot: 100 + i, id: 900001, count: 1,
+    }));
+    for (const monster of h.actors(player)) h.kill(player, monster);
+    assert.equal(role.jingjie.floor, 2);
+    assert.equal(h.last(player, 755).b[2], 2);
+    assert.equal(books(role), 0);
+    const [mail] = role.mail.list;
+    assert.deepEqual(mail.items, [{ id: jingjie.itemStone, count: 20 }]);
+    h.game.handle(player, 2402, body(w => w.i32(mail.id)));
+    assert.equal(h.last(player, 2424).b[1], 3, 'mail stays claimable while the bag is full');
+    h.game.handle(player, 262, body(w => w.i16(100)));
+    h.game.handle(player, 2402, body(w => w.i32(mail.id)));
+    assert.equal(h.last(player, 2424).b[1], 0);
+    assert.equal(books(role), 20);
+    upgrade(2);
+    assert.equal(result(), 1);
+    assert.equal(role.jingjie.level, 2);
+    assert.equal(books(role), 0);
+    const restored = JSON.parse(JSON.stringify(role));
+    h.game.init(restored);
+    assert.equal(restored.jingjie.floor, 2);
+    assert.equal(restored.jingjie.level, 2);
+
+    const exit = scenes.get(role.scene).trans.find(port => port.target === catalog.npc.scene);
+    role.x = exit.x;
+    role.y = exit.y;
+    h.world.move(player.entity, exit.x, exit.y);
+    h.game.handle(player, 654, body(w => w.i16(exit.x).i16(exit.y)));
+    h.settle();
+    h.enter(player, cangjing);
+    assert.match(h.last(player, 674).b.toString(), /hết lượt vào hôm nay/);
+    t.mock.timers.tick(24 * 60 * 60 * 1000);
+    h.enter(player, cangjing);
+    for (const monster of h.actors(player)) h.kill(player, monster);
+    assert.equal(role.jingjie.floor, 2, 're-clearing a lower floor keeps the highest clear');
+    assert.equal(books(role), 10, 'the new daily run pays again');
+  } finally {
+    h.close();
+  }
 });
 
 test('every previously empty floor now spawns real, verified monsters; nothing else is borrowed',()=>{

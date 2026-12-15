@@ -56,7 +56,7 @@
         "20191": { "source": "local-borrowed", "from": 20190, "rule": "earlier-floor" }
       },
       "des": "Vượt 16 tầng Mê Cung. Hạ hết quái trên mỗi tầng để mở cổng sang tầng sau." },
-    { "id": 115, "name": "Tàng Kinh Các", "floors": [20231, 20232, 20233, 20234, 20235, 20236, 20237, 20238, 20239, 20240],
+    { "id": 115, "name": "Tàng Kinh Các", "realmProgress": true, "floors": [20231, 20232, 20233, 20234, 20235, 20236, 20237, 20238, 20239, 20240],
       "nexts": [[75, 31], [75, 31], [75, 31], [75, 31], [75, 31], [75, 31], [75, 31], [100, 36], [100, 36], null],
       "levelMin": 50, "daily": 1, "lifeMinutes": 60, "reward": { "exp": 10000, "copper": 2500 }, "monsters": "local-borrowed",
       "_monsters": "No floor of this chain has monster data in any source. Floor 1 borrows the Chiến Trường (20010) field mix: world.json info.monst 'Cấp 52-58' / level 'Cấp 50-60' is the verified level band matching levelMin 50 (Tuyệt Tình Thác is 42-48, Thần Điêu Cốc 62-68), it is an ordinary-monster set with captured levels (6 types x 4: Đao Binh, Kỵ Binh, Loạn Quân, Thân Binh, Phản Loạn Tín Sứ, Phản Loạn Trinh Sát), whereas the dungeon chains in this band are single bosses with millions of HP. Floors 2-10 borrow the floor before them, so the ramp climbs one step per floor.",
@@ -72,6 +72,6 @@
         "20239": { "source": "local-borrowed", "from": 20238, "rule": "earlier-floor" },
         "20240": { "source": "local-borrowed", "from": 20239, "rule": "earlier-floor" }
       },
-      "des": "Vượt 10 tầng Tàng Kinh Các. Hạ hết quái trên mỗi tầng để mở cổng sang tầng sau." }
+      "des": "Hạ hết quái trên mỗi tầng để mở cổng, mở bậc Cảnh giới tương ứng và nhận Tàng Kinh Bí Quyển." }
   ]
 }

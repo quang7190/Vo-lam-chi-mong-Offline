@@ -1,6 +1,8 @@
 // Wire layout follows the original client ItemStore (chunk-LTSCT4IL).
 const MAX_PAGES = 10;
 const originalMall = require('../../../resolved-data/original-mall.json');
+const { hasGearLook, selectedGearWeapon, isWeaponLookSlot } = require('./appearance.cjs');
+const { questStock } = require('../../data/local-shop-items.json');
 const gear = [
   {id:900101,name:'Kiếm Tân Thủ (local)',position:1,attack:20,icon:3138,buyPrice:1000},
   {id:900102,name:'Áo Tân Thủ (local)',position:3,defence:12,icon:3312,buyPrice:800},
@@ -98,8 +100,17 @@ function layerCatalog(core,{publisherCatalog=new Map(),capturedCatalog=new Map()
   }
   return [...byId.values()];
 }
-const defs=!publisher.present&&!captured.present?coreDefs:layerCatalog(coreDefs,{
+const catalogDefs=!publisher.present&&!captured.present?coreDefs:layerCatalog(coreDefs,{
   publisherCatalog:publisher.present?publisher.catalog:new Map(),capturedCatalog:captured.catalog,localIds,asset:id=>itemAssets.asset(id)});
+// These captured positions belong to newer item families. Use the equivalent equipment
+// slots in the mirrored client. The V674 sword's raw attack and HP overflow S113/S380;
+// the local version uses the base Hiên Viên Địa Kiếm stats documented in its item description.
+const specialGear = new Map([
+  [119101, { position: 14 }],
+  [119102, { position: 14 }],
+  [309691, { position: 18, attack: 6000, defence: 6000, crit: 288, dodge: 288, hp: 0 }],
+]);
+const defs = catalogDefs.map(d => specialGear.has(d.id) ? { ...d, ...specialGear.get(d.id) } : d);
 const defById=new Map(defs.map(d=>[d.id,d]));
 // The wire frame length is u16-capped (app.cjs send), so the full 4000+ catalog cannot ride one S240.
 // The client merges defs by id (chunk-LTSCT4IL) and lazily asks for the rest with C1663 (DefAsk),
@@ -128,7 +139,10 @@ function fits(d,role){
 }
 // Character body positions (client et[]: 1-12 base gear, 13 特殊, 14 神器, 15/16 玉佩, 17 游龙之刃,
 // 18 轩辕剑, 19 弓). 0 is "not equipment" and 20 has no slot; 21-24 are mount gear (mountGear()).
-const bodyPosition=p=>Number.isInteger(p)&&p>=1&&p<=19;
+// The local client adds a removable costume slot for the two bundled men's outfits.
+const costumeIds = new Set([7500001, 7500003]);
+const bodyPosition = (p, id) => (Number.isInteger(p) && p >= 1 && p <= 19) ||
+  (p === 64 && costumeIds.has(id));
 // Variable-length instance tail (chunk-LTSCT4IL `I`): dur, innate, stars[], opts[], durMax, gems[],
 // cvFlags, cvVal, ascend. Byte-identical to the previous fixed tail for an item with no upgrades, and
 // the one place stars/opts/gems/innate/ascend reach the wire so the equip-upgrade systems show up
@@ -141,7 +155,30 @@ function writeInstanceTail(w,it){
   const gems=Array.isArray(it.gems)?it.gems:[];w.u8(gems.length);for(const g of gems)w.i32(g.id||0).u8((g.type||0)&0xff).i32(g.val||0);
   w.u8((it.cvType||0)&0x3f).u8(it.cvVal||0).u8(it.ascend||0);
 }
-module.exports = function inventory({ send, save, stats, mana, self, sheet, useBuff, useMount, useWeapon, transfer, resources, look, publisherShops }) {
+// Derive bonuses from the current equipment so swaps and restored saves need no cached totals.
+function bonuses(role) {
+  const result = { atk: 0, def: 0, hp: 0, crit: 0, dodge: 0, mp: 0, sp: 0,
+    weaponAtk: 0, armorDef: 0, attackSpeed: 0, moveSpeed: 0 };
+  for (const item of role.inventory?.slots || []) {
+    if (!(item.slot < 100)) continue;
+    const def = defById.get(item.id);
+    if (!def || def.position !== item.slot) continue;
+    result.atk += def.attack || 0;
+    result.def += def.defence || 0;
+    result.hp += def.hp || 0;
+    result.crit += def.crit || 0;
+    result.dodge += def.dodge || 0;
+    result.mp += def.mp || 0;
+    result.sp += def.sp || 0;
+    result.attackSpeed += def.attackSpeed || 0;
+    result.moveSpeed += def.moveSpeed || 0;
+    if (def.position === 1) result.weaponAtk += def.attack || 0;
+    else result.armorDef += def.defence || 0;
+  }
+  return result;
+}
+
+module.exports = function inventory({ send, save, stats, mana, self, sheet, useBuff, useMount, useWeapon, transfer, resources, look, moveSpeedChanged, publisherShops }) {
   const valid = (r, slot) => Number.isInteger(slot) && slot >= 100 && slot < 100 + r.inventory.pages * 30;
   // Ids the local catalog once used and later had to give back to the originals. Each bump remaps
   // what a saved character is carrying, or the item silently becomes whatever now owns that id.
@@ -218,15 +255,21 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
       for(const it of worn) { w.i16(it.slot).i32(it.id).i32(1).u8(qualityOf(it)).u8(1); writeInstanceTail(w,it); }
     });
   }
-  function bonuses(r) {
-    // Base stats of the worn pieces. crit/dodge/mp/sp were always on the definition (S240) but only
-    // matter now that real base stats reach the catalog (captured layer, docs/ITEM-STATS-CAPTURE.md).
-    const result={atk:0,def:0,hp:0,crit:0,dodge:0,mp:0,sp:0,weaponAtk:0,armorDef:0};
-    for(const it of r.inventory.slots.filter(it=>it.slot<100)) {
-      const d=defById.get(it.id);
-      if(d?.position===it.slot) {result.atk+=d.attack||0;result.def+=d.defence||0;result.hp+=d.hp||0;result.crit+=d.crit||0;result.dodge+=d.dodge||0;result.mp+=d.mp||0;result.sp+=d.sp||0;if(d.position===1)result.weaponAtk+=d.attack||0;else result.armorDef+=d.defence||0;}
-    }
-    return result;
+  function sendWeaponLook(ws) {
+    send(ws, 254, w => w.i32(selectedGearWeapon(ws.role)?.id || 0));
+  }
+  function wornChanged(ws, previous, current) {
+    const weaponChanged = isWeaponLookSlot(previous?.position) || isWeaponLookSlot(current?.position);
+    if (isWeaponLookSlot(current?.position)) ws.role.weaponLookId = current.id;
+    else if (previous && ws.role.weaponLookId === previous.id) delete ws.role.weaponLookId;
+    save();
+    snapshot(ws);
+    body(ws);
+    self(ws);
+    sheet(ws);
+    if ((previous?.moveSpeed || 0) !== (current?.moveSpeed || 0)) moveSpeedChanged?.(ws);
+    if (weaponChanged) sendWeaponLook(ws);
+    if (weaponChanged || hasGearLook(previous) || hasGearLook(current)) look?.(ws);
   }
   function add(r,d,count) {
     const inv=r.inventory,limit=d.stack||99,bag=inv.slots.filter(it=>it.slot>=100);
@@ -288,6 +331,7 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
       for (let page = 2; page <= MAX_PAGES; page++) w.u8(page).i32(900013).i32(0);
     });
     snapshot(ws);body(ws);wallet(ws);
+    if (selectedGearWeapon(ws.role)) sendWeaponLook(ws);
   }
   const scenes = new Map();
   function merchant(r, id) {
@@ -342,8 +386,18 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
     const type=({'Thuốc':4,'Tạp Hóa':5,'Thợ Rèn':1,'Gấm Vóc':3,'Trang Sức':3,'Luyện Ngựa':6,'Thú Cưỡi':6})[npc.nickname];
     const petIds=new Set([900020,900021,900022,900023,900024,1007,1008,1009,1011,1227,1230,1218,1224,9120]);
     const pub=publisherScene(r.scene);
-    const goods=pub?publisherGoods(r.scene,npc.nickname)
+    let goods=pub?publisherGoods(r.scene,npc.nickname)
       :type===6?defs.filter(d=>petIds.has(d.id)).map(d=>({...d,buyPrice:d.id===900020?100:1000})):defs.filter(d=>!originalIds.has(d.id) && d.buyPrice && (d.shopType || 4)===(type===5?4:type) && (npc.nickname!=='Gấm Vóc'||d.position===3) && (npc.nickname!=='Trang Sức'||d.position===9));
+    // Quest items are sold by their specific NPC in both the publisher and legacy shops.
+    const stock=questStock?.[r.scene]?.[npc.id];
+    if(stock) {
+      const listed=new Map(goods.map(d=>[d.id,d]));
+      for(const [id,buyPrice] of Object.entries(stock)) {
+        const d=defById.get(Number(id));
+        if(d) listed.set(d.id,{...d,buyPrice});
+      }
+      goods=[...listed.values()];
+    }
     if(id===300) {
       send(ws,320,w=>w.i32(npc.id).i32(npc.icon).i32(type)
         .u8(1).i32(1).str('Mua bán vật phẩm').u8(1).u8(0).u8(0).u8(1).u8(0));
@@ -360,9 +414,8 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
     const inv=r.inventory;
     let amount;
     if(id===267) {
-      // Publisher scenes price from the definition's own buyPrice; the legacy type-6 pet shop keeps its
-      // local fixed prices for items that have no buyPrice.
-      const unit=pub?d.buyPrice:(type===6?(d.id===900020?100:1000):d.buyPrice);
+      // Quest stock has a shop-specific price. Existing items keep their catalog or legacy pet-shop price.
+      const unit=stock?.[itemId] ?? (pub?d.buyPrice:(type===6?(d.id===900020?100:1000):d.buyPrice));
       if(!unit) return true;
       amount=unit*count;
       if(r.copper<amount) {notice('Không đủ đồng.');return true;}
@@ -381,7 +434,7 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
     return true;
   }
   function handle(ws,id,b) {
-    if (![260,261,262,263,264,265,266,267,268,269,300,840,841,842,843,844,1663].includes(id)) return false;
+    if (![260,261,262,263,264,265,266,267,268,269,271,300,840,841,842,843,844,1663].includes(id)) return false;
     const r=ws.role; init(r);
     if([840,841,842,843,844].includes(id)) return mall(ws,id,b);
     if([266,267,268,300].includes(id)) return shop(ws,id,b);
@@ -395,6 +448,17 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
       definitions(ws,asked);menus(ws);qualities(ws,asked);
       const sent=ws.defsSent||(ws.defsSent=new Set(loginDefs.map(d=>d.id)));for(const d of asked)sent.add(d.id); return true; }
     if(id===269) { if(b.length!==4) throw Error('item desc length'); const itemId=b.readInt32BE();send(ws,249,w=>w.i32(itemId).str(description(itemId))); return true; }
+    if (id === 271) {
+      if (b.length !== 4) throw Error('weapon look packet length');
+      const itemId = b.readInt32BE();
+      if (!slots.some(it => it.id === itemId && isWeaponLookSlot(it.slot) &&
+          defById.get(it.id)?.position === it.slot)) return true;
+      r.weaponLookId = itemId;
+      save();
+      sendWeaponLook(ws);
+      look?.(ws);
+      return true;
+    }
     const sizes={260:10,261:5,262:2,263:6,264:0,265:0};
     if(b.length!==sizes[id]) throw Error('inventory packet length');
     if(id===265) {
@@ -417,7 +481,11 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
       if(b[2]===1 && valid(r,slot) && useWeapon?.(ws,item)) {
         inv.slots=inv.slots.filter(it=>it.count>0);save();snapshot(ws);return true;
       }
-      if(b[2]===1 && valid(r,slot) && d?.kind===2 && bodyPosition(d.position)) {
+      if(b[2]===1 && valid(r,slot) && d?.kind===2 && bodyPosition(d.position,d.id)) {
+        if (d.position === 64 && process.env.CLIENT_PATCHES === '0') {
+          notice('Cần bật bản vá client để dùng ô Thời trang.');
+          return true;
+        }
         // Level: notice-table 508 (volamcm-licensed, the closest original source; the Mộng Chí Tôn
         // client defines no refusal text, it only greys the piece out). Sect/gender: refused silently,
         // because no original text exists for it.
@@ -425,12 +493,12 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
         if(!fits(d,r)) return true;
         const old=slots.find(it=>it.slot===d.position);
         if(old)old.slot=slot;item.slot=d.position;
-        save();snapshot(ws);body(ws);self(ws);sheet(ws);if(d.look||defById.get(old?.id)?.look)look?.(ws);return true;
+        wornChanged(ws, defById.get(old?.id), d);return true;
       }
       if(slot<100 && b[2]===2) {
         let target=b.readInt16BE(3);if(target===0)target=empty();
         if(valid(r,target)&&!slots.some(it=>it.slot===target)){
-          item.slot=target;save();snapshot(ws);body(ws);self(ws);sheet(ws);if(d?.look)look?.(ws);
+          item.slot=target;wornChanged(ws, d, null);
         }
         return true;
       }
@@ -523,6 +591,7 @@ module.exports = function inventory({ send, save, stats, mana, self, sheet, useB
 };
 
 module.exports.itemDefinitions=defs;
+module.exports.bonuses=bonuses;
 // The project's own catalog BEFORE the publisher layer (task-items/goods) is applied. The publisher
 // layer overrides captured/original defs, so tests that guard the project's own capture pipeline read
 // this instead of itemDefinitions, and it equals itemDefinitions when the layer is absent.
